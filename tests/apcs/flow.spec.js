@@ -7,27 +7,67 @@ const staticRoot=path.resolve(__dirname,'../../app/static');
 test.beforeAll(async()=>{server=http.createServer((req,res)=>{const route=decodeURIComponent(req.url.split('?')[0]);const name=route==='/'?'index.html':route.replace(/^\/static\//,'');const file=path.resolve(staticRoot,name);if(!file.startsWith(staticRoot+path.sep)){res.writeHead(403).end();return;}fs.readFile(file,(err,body)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(body);});});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;});
 test.afterAll(async()=>{await new Promise(resolve=>server.close(resolve));});
 async function unlock(page){await page.goto(base+'/static/apcs.html');await page.evaluate(()=>{const units=Object.fromEntries(APCS_LEARNING.units.map(u=>[u.id,{best:5,latest:5}]));localStorage.setItem('apcs-learning-v1:'+encodeURIComponent('個人練習'),JSON.stringify({units,mixed:10}));});await page.reload();}
-test('learning gate, lessons, diagnosis, mixed threshold and profile isolation',async({page})=>{
- await page.goto(base+'/static/apcs.html');await expect(page.locator('[data-start="reading"]')).toBeDisabled();
- await page.getByRole('button',{name:'學習／單元檢查'}).first().click();await expect(page.locator('#learning-workspace pre')).toBeVisible();
+test('free practice preserves legacy achievements without presenting a stale mastery score',async({page})=>{
+ await unlock(page);
+ await expect(page.locator('.unit-card').first()).toContainText('曾通過基礎檢查');
+ await expect(page.locator('[data-start="reading"]')).toBeEnabled();
+ await page.getByRole('button',{name:'學習／單元檢查'}).first().click();
  await page.getByRole('button',{name:'開始單元檢查（5 題）'}).click();
- const first=await page.evaluate(()=>APCS_LEARNING.units[0].questions.map(q=>q.answer));
- await expect(page.locator('.learning-question').nth(3).locator('.option span').first()).toHaveCSS('white-space','pre-wrap');
- for(const [i,answer] of first.entries())await page.locator(`input[name="learn-${i}"][value="${i<3?answer:(answer+1)%4}"]`).check();
- await page.locator('#learning-submit').click();await expect(page.locator('#learning-result')).toContainText('3 / 5');await expect(page.locator('#mixed-check')).toBeDisabled();
- await page.getByRole('button',{name:'熟手診斷（25 題）'}).click();
- const answers=await page.evaluate(()=>APCS_LEARNING.units.flatMap(u=>u.questions.map(q=>q.answer)));
- for(const [i,answer] of answers.entries())await page.locator(`input[name="learn-${i}"][value="${i<20?answer:(answer+1)%4}"]`).check();
- await page.locator('#learning-submit').click();await expect(page.locator('#learning-result')).toContainText('20 / 25');await expect(page.locator('#mixed-check')).toBeDisabled();
- await page.getByRole('button',{name:'熟手診斷（25 題）'}).click();
- for(const [i,answer] of answers.entries())await page.locator(`input[name="learn-${i}"][value="${answer}"]`).check();
- await page.locator('#learning-submit').click();await expect(page.locator('#mixed-check')).toBeEnabled();await expect(page.locator('[data-start="reading"]')).toBeDisabled();
- await page.locator('#mixed-check').click();const mixed=await page.evaluate(()=>APCS_LEARNING.review.map(q=>q.answer));
- for(const [i,answer] of mixed.entries())await page.locator(`input[name="learn-${i}"][value="${i<7?answer:(answer+1)%4}"]`).check();
- await page.locator('#learning-submit').click();await expect(page.locator('#learning-result')).toContainText('7 / 10');await expect(page.locator('[data-start="reading"]')).toBeDisabled();
- await page.getByRole('button',{name:'重新檢查',exact:true}).click();for(const [i,answer] of mixed.entries())await page.locator(`input[name="learn-${i}"][value="${i<8?answer:(answer+1)%4}"]`).check();await page.locator('#learning-submit').click();await expect(page.locator('[data-start="reading"]')).toBeEnabled();
- await page.reload();await expect(page.locator('#gate-status')).toContainText('已解鎖');
- await page.locator('#profile').fill('另一位學生');await page.locator('#load-profile').click();await expect(page.locator('[data-start="reading"]')).toBeDisabled();
+ const answers=await page.evaluate(()=>APCS_LEARNING.units[0].questions.map(q=>(q.answer+1)%4));
+ for(const[i,a]of answers.entries())await page.locator(`input[name="learn-${i}"][value="${a}"]`).check();
+ await page.locator('#learning-submit').click();
+ await expect(page.locator('#learning-result')).toContainText('0 / 5');
+ await expect(page.locator('.unit-card').first()).toContainText('待複習');
+ await expect(page.locator('.unit-card').first()).toContainText('歷史最佳：5 / 5');
+ await expect(page.locator('.unit-card').first()).not.toContainText('100%');
+ await expect(page.locator('#practice-bank')).toBeEnabled();
+ await page.reload();await expect(page.locator('#review-mistakes')).toContainText('5');
+ await page.locator('#profile').fill('新同學');await page.locator('#load-profile').click();
+ await expect(page.locator('#review-mistakes')).toContainText('0');
+ await expect(page.locator('.unit-card').first()).toContainText('尚未驗證');
+ await expect(page.locator('[data-start="coding"]')).toBeEnabled();
+});
+test('quiz draft and reading practice answers resume without losing first versus repeat attempts',async({page})=>{
+ await page.goto(base+'/static/apcs.html');await page.locator('#continue-learning').click();
+ await page.getByRole('button',{name:'開始單元檢查（5 題）'}).click();
+ await page.locator('input[name="learn-0"][value="1"]').check();await page.reload();await page.locator('#continue-learning').click();
+ await expect(page.locator('input[name="learn-0"][value="1"]')).toBeChecked();await expect(page.locator('#learning-answer-count')).toContainText('1 / 5');
+ await page.locator('#practice-bank').click();await page.locator('#learning-workspace .options button').nth(1).click();
+ await page.locator('#learning-workspace').getByRole('button',{name:'下一題',exact:true}).click();await page.reload();await page.locator('#continue-learning').click();
+ await expect(page.locator('#learning-workspace h2')).toContainText('2 / 30');
+ await page.locator('#learning-workspace').getByRole('button',{name:'上一題',exact:true}).click();
+ await expect(page.locator('#learning-workspace .explanation')).toContainText('你的答案 B');
+ await page.getByRole('button',{name:'重做本題'}).click();await page.locator('#learning-workspace .options button').first().click();
+ const history=await page.evaluate(()=>JSON.parse(localStorage.getItem('apcs-learning-v1:'+encodeURIComponent('個人練習'))).history.filter(x=>x.id==='reading-0'));
+ expect(history.map(x=>x.first)).toEqual([true,false]);expect(history.map(x=>x.correct)).toEqual([false,true]);await expect(page.locator('#review-mistakes')).toContainText('0');
+});
+test('new learner can write and verify Python with persisted drafts and honest hint records',async({page})=>{
+ await page.goto(base+'/static/apcs.html');await page.getByRole('button',{name:'小型實作',exact:true}).first().click();
+ await page.getByRole('button',{name:'挑戰獨立驗收'}).click();
+ const solution=await page.evaluate(()=>APCS_CODING_LEARNING.io.independent.solution);
+ await page.locator('#learning-code').fill(solution);await page.reload();await page.locator('#continue-learning').click();await expect(page.locator('#learning-code')).toHaveValue(solution);
+ await page.locator('#learning-code-submit').click();await expect(page.locator('#learning-code-result')).toContainText('本題已完成',{timeout:150000});
+ await expect(page.locator('#learning-code-result')).toContainText('獨立作答');await expect(page.locator('.unit-card').first()).toContainText('本題獨立完成');
+ await page.getByRole('button',{name:'需要提示',exact:true}).click();await page.locator('#learning-code').fill('print("wrong")');await page.locator('#learning-code-submit').click();await expect(page.locator('#learning-code-result')).toContainText('實際：wrong',{timeout:150000});
+ await expect(page.locator('#learning-code-result')).toContainText('提示後作答');await expect(page.locator('.unit-card').first()).toContainText('實作：需要訂正');
+ await page.reload();await page.locator('#continue-learning').click();await expect(page.locator('#learning-code')).toHaveValue('print("wrong")');await expect(page.locator('#learning-workspace')).toContainText('首次');await expect(page.locator('#learning-workspace')).toContainText('重做');
+});
+test('learning runtime failures and profile switches cannot overwrite completed attempts',async({page})=>{
+ await page.goto(base+'/static/apcs.html');await page.getByRole('button',{name:'小型實作',exact:true}).first().click();await page.locator('#learning-code').fill('print(1)');
+ await page.evaluate(()=>{ApcsRunner.prototype.run=async()=>({infrastructure:true,error:'network unavailable'});});
+ await page.locator('#learning-code-submit').click();await expect(page.locator('#learning-code-result')).toContainText('本次未計入');
+ expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('apcs-learning-v1:'+encodeURIComponent('個人練習'))).history.length)).toBe(0);
+ await page.evaluate(()=>{ApcsRunner.prototype.run=()=>new Promise(resolve=>window.resolveLearningRun=resolve);});await page.locator('#learning-code-submit').click();
+ await page.locator('#profile').fill('其他同學');await page.locator('#load-profile').click();await page.evaluate(()=>window.resolveLearningRun({output:'0',error:''}));
+ await expect(page.locator('#learning-workspace')).toBeHidden();await expect(page.locator('#review-mistakes')).toContainText('0');
+ await page.locator('#profile').fill('個人練習');await page.locator('#load-profile').click();await page.locator('#continue-learning').click();await expect(page.locator('#learning-code-submit')).toBeEnabled();
+});
+test('mobile first viewport offers learning and editor supports escaping keyboard indentation',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto(base+'/static/apcs.html');
+ const rect=await page.locator('#continue-learning').boundingBox();expect(rect.y+rect.height).toBeLessThan(844);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.locator('#continue-learning').click();await page.getByRole('button',{name:'動手寫：引導實作'}).click();await page.locator('#learning-code').fill('if True:');await page.locator('#learning-code').press('End');await page.locator('#learning-code').press('Tab');await expect(page.locator('#learning-code')).toHaveValue('if True:    ');await page.locator('#learning-code').press('Escape');await page.locator('#learning-code').press('Tab');await expect(page.locator('#learning-code-submit')).toBeFocused();
+ await page.screenshot({path:'test-results/apcs-learning-mobile.png',fullPage:true});
 });
 test('reading saves across navigation and reload, confirms finish and reveals locked answers',async({page})=>{
  await unlock(page);await page.screenshot({path:'test-results/apcs-workbench.png',fullPage:true});
