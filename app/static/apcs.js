@@ -9,7 +9,6 @@
   const bank = () => B[state.mode];
   const reading = () => state.mode.startsWith('reading');
   const TITLES = {reading:'程式識讀模擬｜Python',readingC:'程式識讀模擬｜C 語言',coding:'程式實作模擬｜初級',coding2:'程式實作模擬｜初級 第 2 份',readingOfficial:'官方範例｜程式識讀 C 題本',codingOfficial:'官方範例｜程式實作初級'};
-  const images = q => (q.images||[]).map((src,i)=>{const img=document.createElement('img');img.src=src;img.alt=`${q.title}，題目圖片 ${i+1}`;img.className='question-page';return img;});
   const text = (tag, value, cls) => { const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node; };
   function read(mode) { try { const s=JSON.parse(localStorage.getItem(key(mode)));return s && s.version===1 && s.mode===mode && Number.isFinite(s.deadline) && s.answers && s.flags && s.submissions ? s : null; } catch { return null; } }
   function save() { try { localStorage.setItem(key(state.mode),JSON.stringify(state));$('save-status').textContent=`已儲存 · ${profile} · ${new Date().toLocaleTimeString()}`; } catch { $('save-status').textContent='儲存失敗：請立即匯出紀錄，重新整理可能遺失作答。'; } }
@@ -47,14 +46,14 @@
     $('prev').disabled=state.current===0;$('next').disabled=state.current===bank().length-1;nav();tick();
   }
   function renderReading(q,locked) {
-    const content=$('question-content');content.append(text('p',q.prompt||`依下列 ${state.mode==='readingC'?'C ':'Python 3 '}程式與題意，選出唯一正確答案。`,'prompt'),...(q.code?[text('pre',q.code)]:[]),...images(q));
+    const content=$('question-content');content.append(text('p',q.prompt||`依下列 ${state.mode!=='reading'?'C ':'Python 3 '}程式與題意，選出唯一正確答案。`,'prompt'),text('pre',q.code));
     const options=text('div','','options');
     q.options.forEach((answer,i)=>{const label=text('label','','option'),radio=document.createElement('input');radio.type='radio';radio.name='answer';radio.value=i;radio.checked=state.answers[state.current]===i;radio.disabled=locked;radio.onchange=()=>{if(C.answer(state,state.current,i)){save();nav();}else tick();};label.append(radio,text('span',`${String.fromCharCode(65+i)}．${answer}`));options.append(label);});content.append(options);
   }
   function history(qid) { const list=text('ul','');(state.submissions[qid]||[]).slice().reverse().forEach(s=>list.append(text('li',`${new Date(s.at).toLocaleTimeString()} · ${s.score} / 100 分 · ${s.passed}/5 組通過${s.errors?' · '+s.errors:''}`))); if(!list.children.length)list.append(text('li','尚未提交；只執行範例不計分。'));return list; }
   function renderCoding(q,locked) {
     const content=$('question-content');
-    content.append(text('p',q.description,'prompt'),...images(q),text('h3','輸入格式'),text('p',q.input),text('h3','輸出格式'),text('p',q.output));
+    content.append(text('p',q.description,'prompt'),text('h3','輸入格式'),text('p',q.input),text('h3','輸出格式'),text('p',q.output));
     q.samples.forEach(([input,output],i)=>{content.append(text('h3',`範例 ${i+1}`));const row=text('div','','sample');for(const [label,value] of [['輸入',input],['輸出',output]]){const col=text('div','');col.append(text('p',label),text('pre',value));row.append(col);}content.append(row);});
     content.append(text('p','練習評測：每題 5 組測資，各 20 分；忽略行尾空白及檔尾空白，保留行數與行內空白。每組限 5 秒、輸出上限 100000 字元，均為本站設定，非官方限制。','notice'),text('h3','Python 程式'),text('p','正式系統使用桌面 IDE 編寫 .py，再上傳檔案並確認程式碼。本頁編輯與執行供備考輔助；可匯入 .py 或下載到 IDE。'));
     const editor=document.createElement('textarea');editor.id='code';editor.className='editor';editor.spellcheck=false;editor.setAttribute('aria-label','Python 程式碼');editor.value=state.answers[state.current]||'';editor.disabled=locked;editor.maxLength=100000;editor.placeholder='# 請依輸入格式讀取資料，僅輸出題目要求的答案';editor.oninput=()=>{if(C.answer(state,state.current,editor.value)){save();nav();}else{tick();}};

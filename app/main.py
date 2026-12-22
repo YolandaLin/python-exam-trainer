@@ -23,8 +23,6 @@ STATIC_DIR = ROOT / "app" / "static"
 MISCONCEPTION_QUESTION_IDS = load_misconception_question_ids()
 REVIEW_SIZE = 20
 SESSION_COOKIE = "pet_session"
-OFFICIAL_PAGES = {"c": 22, "coding": 6}
-OFFICIAL_MAX_BYTES = 1_000_000
 
 app = FastAPI(title="python-exam-trainer")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -1188,46 +1186,44 @@ def admin_students(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str,
     return {"students": students}
 
 
+def official_text(db: Any) -> bytes | None:
+    row = db.execute("SELECT image FROM official_pages WHERE doc = 'text' AND page = 1").fetchone()
+    return bytes(row["image"]) if row else None
+
+
 @app.get("/api/official")
-def official_status(user: dict[str, Any] = Depends(cookie_user)) -> dict[str, Any]:
+def official_questions(user: dict[str, Any] = Depends(cookie_user)) -> dict[str, Any]:
     with get_db() as db:
-        pages = int(db.execute("SELECT COUNT(*) AS n FROM official_pages").fetchone()["n"])
-    total = sum(OFFICIAL_PAGES.values())
-    return {"pages": pages, "total": total, "ready": pages >= total, "admin": user["role"] == "admin"}
+        text = official_text(db)
+    return {"admin": user["role"] == "admin", "questions": json.loads(text) if text else None}
 
 
-@app.get("/api/official/{doc}/{page}")
-def official_page(doc: str, page: int, _user: dict[str, Any] = Depends(cookie_user)) -> Response:
+class OfficialReading(BaseModel):
+    prompt: str
+    code: str
+    options: list[str] = Field(min_length=4, max_length=4)
+
+
+class OfficialCoding(BaseModel):
+    description: str
+    input: str
+    output: str
+    samples: list[tuple[str, str]] = Field(min_length=1)
+
+
+class OfficialQuestions(BaseModel):
+    reading: list[OfficialReading] = Field(min_length=30, max_length=30)
+    coding: list[OfficialCoding] = Field(min_length=3, max_length=3)
+
+
+@app.put("/api/admin/official")
+def upload_official(payload: OfficialQuestions, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, bool]:
     with get_db() as db:
-        row = db.execute("SELECT image FROM official_pages WHERE doc = ? AND page = ?", (doc, page)).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail="題目圖片尚未上傳")
-    return Response(bytes(row["image"]), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
-
-
-@app.put("/api/admin/official/{doc}/{page}")
-async def upload_official_page(
-    doc: str, page: int, request: Request, _admin: dict[str, Any] = Depends(require_admin)
-) -> dict[str, bool]:
-    if not 1 <= page <= OFFICIAL_PAGES.get(doc, 0):
-        raise HTTPException(status_code=404, detail="沒有這一頁")
-    image = b""
-    async for chunk in request.stream():
-        image += chunk
-        if len(image) > OFFICIAL_MAX_BYTES:
-            raise HTTPException(status_code=413, detail="圖片超過 1 MB")
-    if not image.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise HTTPException(status_code=400, detail="只接受 PNG 圖片")
-
-    def store() -> None:
-        with get_db() as db:
-            db.execute(
-                "INSERT INTO official_pages (doc, page, image) VALUES (?, ?, ?) "
-                "ON CONFLICT(doc, page) DO UPDATE SET image=excluded.image",
-                (doc, page, image),
-            )
-
-    await run_in_threadpool(store)
+        db.execute(
+            "INSERT INTO official_pages (doc, page, image) VALUES ('text', 1, ?) "
+            "ON CONFLICT(doc, page) DO UPDATE SET image=excluded.image",
+            (payload.model_dump_json().encode("utf-8"),),
+        )
     return {"ok": True}
 
 

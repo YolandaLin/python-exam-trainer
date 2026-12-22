@@ -11,8 +11,8 @@ APCS 解題教室擴充見 [APCS_EXPANSION_PLAN.md](APCS_EXPANSION_PLAN.md)：�
 ## 登入限制與官方題本範例（2026-12-22）
 
 - 所有 `/static/apcs*` 檔案都要登入。登入與 `/api/me` 會發 HttpOnly cookie；未登入開啟 APCS 頁面會轉回首頁。寫入 API 仍只接受 Bearer token。
-- 官方題本圖片存在資料庫 `official_pages`，**不得提交到 Git**（本專案的 GitHub 是公開的）。只有登入者能讀，只有管理者能上傳。資料表啟動時自動建立。
-- 上傳：以管理者登入，在 APCS 頁的「管理者設定」一次選取 `c-01.png`～`c-22.png`、`coding-01.png`～`coding-06.png`。28 張到齊後才會顯示練習入口。
+- 官方題目的文字版存在資料庫 `official_pages`，**不得提交到 Git**（本專案的 GitHub 是公開的）。只有登入者能讀，只有管理者能上傳。資料表啟動時自動建立。
+- 上傳：以管理者登入，在 APCS 頁的「管理者設定」選取 `official-text.json`（識讀 30 題、實作 3 題），上傳後才會顯示練習入口。
 - `app/static/apcs-official.js` 只有題號、答案與自寫解析；識讀答案已和官方題本的標示逐題核對，實作測資為自編。
 - 同一區塊可新增學生帳號，密碼至少 8 碼。
 

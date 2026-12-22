@@ -1,6 +1,5 @@
-/* 官方範例練習：這裡只有題號、答案與自寫解析；題目圖片存在資料庫，登入後才讀得到。 */
+/* 官方範例練習：這裡只有題號、答案與自寫解析；題目文字存在資料庫，登入後才讀得到。 */
 const APCS_OFFICIAL = (() => {
-  const pages=[1,1,1,2,3,4,5,6,7,8,9,9,10,11,12,12,13,14,15,16,17,17,18,18,19,19,20,20,21,22];
   const key='CABBADCCADBACDCDBBCDBDBCDDCCBD';
   const notes=[
     'i/2 是偶數時乘 i，奇數時乘 -i。10、8、6、4、2 依序得到 -10、8、-6、4、-2，負號有三個，乘積是 -3840。',
@@ -34,18 +33,19 @@ const APCS_OFFICIAL = (() => {
     '最小值只在 else if 檢查。資料由小到大時每次都走 if，N 停在 101，所以 80、90、100 能測出錯誤。',
     'a[i] 是 1 到 i 的總和，a[50] - a[30] 就是 31 加到 50，等於 810。'
   ];
-  const readingOfficial=pages.map((page,i)=>({title:`官方 C 題本範例第 ${i+1} 題`,images:[`/api/official/c/${page}`],prompt:`請看圖片中的第 ${i+1} 題，再選答案。`,options:['A 選項','B 選項','C 選項','D 選項'],answer:'ABCD'.indexOf(key[i]),explanation:notes[i]}));
+  // 題目、選項與範例由 /api/official 補上
+  const readingOfficial=notes.map((explanation,i)=>({title:`官方 C 題本範例第 ${i+1} 題`,options:['A','B','C','D'],answer:'ABCD'.indexOf(key[i]),explanation}));
   const codingOfficial=[
-    {title:'第 1 題：七言對聯',images:[1,2],samples:[['1\n0 1 0 0 0 1 1\n1 0 1 1 1 0 0','None']],tests:[['1\n0 1 0 0 0 1 1\n1 0 1 1 1 0 0','None'],['1\n0 1 0 1 0 1 1\n1 0 1 0 1 0 0','A'],['1\n0 1 0 0 0 1 0\n1 0 1 1 1 0 0','B'],['2\n0 1 0 0 0 1 1\n0 1 0 0 0 1 0\n1 1 1 1 1 1 0\n1 1 1 1 1 1 1','C\nABC'],['2\n1 0 0 1 0 0 1\n1 1 1 0 0 1 1\n0 0 0 0 0 1 1\n0 1 1 0 0 1 0','B\nAC']],
+    {title:'第 1 題：七言對聯',samples:[],tests:[['1\n0 1 0 0 0 1 1\n1 0 1 1 1 0 0','None'],['1\n0 1 0 1 0 1 1\n1 0 1 0 1 0 0','A'],['1\n0 1 0 0 0 1 0\n1 0 1 1 1 0 0','B'],['2\n0 1 0 0 0 1 1\n0 1 0 0 0 1 0\n1 1 1 1 1 1 0\n1 1 1 1 1 1 1','C\nABC'],['2\n1 0 0 1 0 0 1\n1 1 1 0 0 1 1\n0 0 0 0 0 1 1\n0 1 1 0 0 1 0','B\nAC']],
      solution:"n = int(input())\nfor _ in range(n):\n    a = list(map(int, input().split()))\n    b = list(map(int, input().split()))\n    bad = ''\n    if any(x[1] == x[3] or x[1] != x[5] for x in (a, b)):\n        bad += 'A'\n    if a[6] != 1 or b[6] != 0:\n        bad += 'B'\n    if any(a[i] == b[i] for i in (1, 3, 5)):\n        bad += 'C'\n    print(bad or 'None')",
      explanation:'第 2、4、6、7 個字的索引是 1、3、5、6。三條規則各用一個 if，規則 A 要兩句都檢查，同一規則只輸出一次。'},
-    {title:'第 2 題：裝飲料',images:[3,4],samples:[['2\n2 4 5 5\n12 40','4']],tests:[['1\n2 4 5 5\n12','3'],['2\n2 4 5 5\n12 40','4'],['3\n1 2 3 4\n3 8 100','3'],['1\n5 10 10 10\n5000','20'],['2\n3 5 4 6\n9 27','3']],
+    {title:'第 2 題：裝飲料',samples:[],tests:[['1\n2 4 5 5\n12','3'],['2\n2 4 5 5\n12 40','4'],['3\n1 2 3 4\n3 8 100','3'],['1\n5 10 10 10\n5000','20'],['2\n3 5 4 6\n9 27','3']],
      solution:"n = int(input())\nw1, w2, h1, h2 = map(int, input().split())\nwater = height = best = 0\nfor v in map(int, input().split()):\n    water += v\n    low = w1 * w1 * h1\n    if water <= low:\n        now = water // (w1 * w1)\n    else:\n        now = min(h1 + h2, h1 + (water - low) // (w2 * w2))\n    best = max(best, now - height)\n    height = now\nprint(best)",
      explanation:'累計總水量，算出目前高度，再減前一次的高度。先判斷水有沒有超過下層，並用 min 限制在杯子總高度。'},
-    {title:'第 3 題：遊戲選角',images:[5,6],samples:[['3\n9 1\n1 8\n7 7','9 1']],tests:[['3\n9 1\n1 8\n7 7','9 1'],['3\n1 1\n2 2\n3 3','2 2'],['4\n100 100\n1 1\n99 100\n50 50','99 100'],['5\n3 4\n5 1\n2 2\n6 1\n1 1','5 1'],['3\n10 1\n1 2\n3 9','3 9']],
+    {title:'第 3 題：遊戲選角',samples:[],tests:[['3\n9 1\n1 8\n7 7','9 1'],['3\n1 1\n2 2\n3 3','2 2'],['4\n100 100\n1 1\n99 100\n50 50','99 100'],['5\n3 4\n5 1\n2 2\n6 1\n1 1','5 1'],['3\n10 1\n1 2\n3 9','3 9']],
      solution:"n = int(input())\nroles = []\nfor _ in range(n):\n    a, d = map(int, input().split())\n    roles.append((a * a + d * d, a, d))\nroles.sort()\nprint(roles[-2][1], roles[-2][2])",
      explanation:'把平方和放在 tuple 最前面，排序後倒數第二個就是答案。題目保證能力值不同，不必處理同分。'}
-  ].map(q=>({...q,images:q.images.map(p=>`/api/official/coding/${p}`),description:'題目、輸入與輸出格式請看圖片。',input:'依圖片說明。',output:'依圖片說明。'}));
+  ];
   return {readingOfficial,codingOfficial};
 })();
 if (typeof module !== 'undefined') module.exports = APCS_OFFICIAL;
@@ -53,18 +53,16 @@ if (typeof document !== 'undefined') (async () => {
   const $=id=>document.getElementById(id);let token='';try{token=localStorage.getItem('pet_token')||'';}catch{}
   const headers={Authorization:`Bearer ${token}`};
   async function refresh(){
-    try{const r=await fetch('/api/official');if(!r.ok)return;const s=await r.json();
-      $('official').hidden=!(s.ready||s.admin);$('official-cards').hidden=!s.ready;$('official-admin').hidden=!s.admin;
-      $('official-status').textContent=s.ready?'題本已上傳。':`已上傳 ${s.pages} / ${s.total} 頁，傳完後才會顯示練習。`;
+    try{const r=await fetch('/api/official');if(!r.ok)return;const {admin,questions}=await r.json();
+      if(questions){questions.reading.forEach((q,i)=>Object.assign(APCS_OFFICIAL.readingOfficial[i],q));questions.coding.forEach((q,i)=>Object.assign(APCS_OFFICIAL.codingOfficial[i],q));}
+      $('official').hidden=!(questions||admin);$('official-cards').hidden=!questions;$('official-admin').hidden=!admin;
+      $('official-status').textContent=questions?'題目已上傳。':'尚未上傳題目，上傳後才會顯示練習。';
     }catch{/* 沒有後端（離線測試）時不顯示本區 */}
   }
-  $('official-files').onchange=async e=>{
-    let done=0;const files=[...e.target.files];
-    for(const f of files){const m=f.name.match(/^(c|coding)-(\d+)\.png$/);if(!m){$('official-status').textContent=`檔名不符：${f.name}`;return;}
-      const r=await fetch(`/api/admin/official/${m[1]}/${Number(m[2])}`,{method:'PUT',headers:{...headers,'Content-Type':'image/png'},body:f});
-      if(!r.ok){$('official-status').textContent=`${f.name} 上傳失敗：${(await r.json().catch(()=>({}))).detail||r.status}`;return;}
-      $('official-status').textContent=`上傳中 ${++done} / ${files.length}`;}
-    await refresh();
+  $('official-file').onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;$('official-status').textContent='上傳中…';
+    const r=await fetch('/api/admin/official',{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:f});
+    if(r.ok)await refresh();else $('official-status').textContent=r.status===422?'檔案內容不符，請選擇 official-text.json。':`上傳失敗（${r.status}），請重新登入後再試。`;
   };
   $('new-user').onsubmit=async e=>{e.preventDefault();const f=e.target;
     const r=await fetch('/api/admin/users',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({username:f.username.value.trim(),display_name:f.display_name.value.trim(),password:f.password.value})});
