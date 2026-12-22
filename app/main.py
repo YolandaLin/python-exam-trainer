@@ -2,24 +2,29 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .db import get_db, init_db, load_misconception_question_ids, session_expiry, string_agg_expr, utcnow
-from .security import new_token, verify_password
+from .db import get_db, init_db, is_production, load_misconception_question_ids, role_for_insert, session_expiry, string_agg_expr, utcnow
+from .security import hash_password, new_token, verify_password
 
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = ROOT / "app" / "static"
 MISCONCEPTION_QUESTION_IDS = load_misconception_question_ids()
 REVIEW_SIZE = 20
+SESSION_COOKIE = "pet_session"
+OFFICIAL_PAGES = {"c": 22, "coding": 6}
+OFFICIAL_MAX_BYTES = 1_000_000
 
 app = FastAPI(title="python-exam-trainer")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -202,7 +207,20 @@ def checkpoint_questions(db: Any, lesson: dict[str, Any]) -> list[dict[str, Any]
 def auth_user(authorization: Annotated[str | None, Header()] = None) -> dict[str, Any]:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing token")
-    token = authorization.removeprefix("Bearer ").strip()
+    return session_user(authorization.removeprefix("Bearer ").strip())
+
+
+def cookie_user(pet_session: Annotated[str | None, Cookie()] = None) -> dict[str, Any]:
+    return session_user(pet_session or "")
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=7 * 24 * 3600, httponly=True, samesite="lax", secure=is_production()
+    )
+
+
+def session_user(token: str) -> dict[str, Any]:
     with get_db() as db:
         row = db.execute(
             """
@@ -322,6 +340,22 @@ def suggested_lessons_for_question(db: Any, user_id: int, question_id: str) -> l
     ]
 
 
+@app.middleware("http")
+async def private_apcs_files(request: Request, call_next):
+    # StaticFiles normalises paths such as /static//apcs.html, so compare the final file name.
+    path = request.scope["path"]
+    name = posixpath.basename(posixpath.normpath(path.replace("\\", "/"))).lower()
+    if not path.startswith("/static") or not name.startswith("apcs"):
+        return await call_next(request)
+    try:
+        await run_in_threadpool(session_user, request.cookies.get(SESSION_COOKIE, ""))
+    except HTTPException:
+        return RedirectResponse("/", status_code=303) if name.endswith(".html") else Response(status_code=401)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "private, no-cache"
+    return response
+
+
 @app.on_event("startup")
 def startup() -> None:
     init_db()
@@ -338,7 +372,7 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/login")
-def login(payload: LoginRequest, request: Request) -> dict[str, Any]:
+def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
     client_key = f"{request.client.host if request.client else 'unknown'}|{payload.username.strip().lower()}"
     now = datetime.now(UTC)
     blocked_default_password = os.environ.get("APP_ENV") == "production" and payload.password in PRODUCTION_BLOCKED_PASSWORDS
@@ -379,6 +413,7 @@ def login(payload: LoginRequest, request: Request) -> dict[str, Any]:
             "INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
             (token, user["id"], session_expiry(), utcnow()),
         )
+    set_session_cookie(response, token)
     return {
         "token": token,
         "user": {
@@ -391,7 +426,8 @@ def login(payload: LoginRequest, request: Request) -> dict[str, Any]:
 
 
 @app.post("/api/logout")
-def logout(authorization: Annotated[str | None, Header()] = None) -> dict[str, bool]:
+def logout(response: Response, authorization: Annotated[str | None, Header()] = None) -> dict[str, bool]:
+    response.delete_cookie(SESSION_COOKIE)
     if authorization and authorization.startswith("Bearer "):
         token = authorization.removeprefix("Bearer ").strip()
         with get_db() as db:
@@ -400,7 +436,13 @@ def logout(authorization: Annotated[str | None, Header()] = None) -> dict[str, b
 
 
 @app.get("/api/me")
-def me(user: dict[str, Any] = Depends(auth_user)) -> dict[str, Any]:
+def me(
+    response: Response,
+    authorization: Annotated[str | None, Header()] = None,
+    user: dict[str, Any] = Depends(auth_user),
+) -> dict[str, Any]:
+    # Sessions created before the cookie existed pick it up here.
+    set_session_cookie(response, (authorization or "").removeprefix("Bearer ").strip())
     return {
         "id": user["id"],
         "username": user["username"],
@@ -1144,6 +1186,70 @@ def admin_students(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str,
         item["project_in_progress"] = int(item["project_in_progress"] or 0)
         students.append(item)
     return {"students": students}
+
+
+@app.get("/api/official")
+def official_status(user: dict[str, Any] = Depends(cookie_user)) -> dict[str, Any]:
+    with get_db() as db:
+        pages = int(db.execute("SELECT COUNT(*) AS n FROM official_pages").fetchone()["n"])
+    total = sum(OFFICIAL_PAGES.values())
+    return {"pages": pages, "total": total, "ready": pages >= total, "admin": user["role"] == "admin"}
+
+
+@app.get("/api/official/{doc}/{page}")
+def official_page(doc: str, page: int, _user: dict[str, Any] = Depends(cookie_user)) -> Response:
+    with get_db() as db:
+        row = db.execute("SELECT image FROM official_pages WHERE doc = ? AND page = ?", (doc, page)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="題目圖片尚未上傳")
+    return Response(bytes(row["image"]), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.put("/api/admin/official/{doc}/{page}")
+async def upload_official_page(
+    doc: str, page: int, request: Request, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, bool]:
+    if not 1 <= page <= OFFICIAL_PAGES.get(doc, 0):
+        raise HTTPException(status_code=404, detail="沒有這一頁")
+    image = b""
+    async for chunk in request.stream():
+        image += chunk
+        if len(image) > OFFICIAL_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="圖片超過 1 MB")
+    if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(status_code=400, detail="只接受 PNG 圖片")
+
+    def store() -> None:
+        with get_db() as db:
+            db.execute(
+                "INSERT INTO official_pages (doc, page, image) VALUES (?, ?, ?) "
+                "ON CONFLICT(doc, page) DO UPDATE SET image=excluded.image",
+                (doc, page, image),
+            )
+
+    await run_in_threadpool(store)
+    return {"ok": True}
+
+
+class NewUserRequest(BaseModel):
+    username: str = Field(pattern=r"^[A-Za-z0-9_.-]{3,40}$")
+    display_name: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=8, max_length=200)
+
+
+@app.post("/api/admin/users")
+def create_student(payload: NewUserRequest, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, str]:
+    username = payload.username.lower()
+    email = f"{username}@legacy.local"
+    with get_db() as db:
+        if db.execute("SELECT id FROM users WHERE LOWER(username) = ? OR email = ?", (username, email)).fetchone():
+            raise HTTPException(status_code=409, detail="這個帳號已存在")
+        db.execute(
+            "INSERT INTO users (username, email, password_hash, role, status, display_name, created_at) "
+            "VALUES (?, ?, ?, ?, 'approved', ?, ?)",
+            (username, email, hash_password(payload.password), role_for_insert(db, "student"), payload.display_name, utcnow()),
+        )
+    return {"username": username}
 
 
 @app.exception_handler(HTTPException)

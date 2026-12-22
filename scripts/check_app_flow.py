@@ -89,6 +89,51 @@ def check_production_startup_rejects_unsafe_passwords(app, test_client_class) ->
                 raise AssertionError(f"production startup accepted {label} {key}")
 
 
+def check_private_apcs(app, test_client_class) -> None:
+    png = b"\x89PNG\r\n\x1a\n" + b"test"
+    with test_client_class(app, follow_redirects=False) as anonymous:
+        for path in ("/static/apcs.html", "/static//apcs.html", "/static/x/%2e%2e/apcs.html", "/static/%3F/%2e%2e/apcs.html"):
+            blocked = anonymous.get(path)
+            assert blocked.status_code in {303, 404}, (path, blocked.status_code)
+        assert anonymous.get("/static/apcs-bank.js").status_code == 401
+        assert anonymous.get("/static/app.js").status_code == 200
+        assert anonymous.get("/api/official").status_code == 401
+        assert anonymous.get("/api/official/c/1").status_code == 401
+        assert anonymous.put("/api/admin/official/c/1", content=png).status_code == 401
+    with test_client_class(app, follow_redirects=False) as client:
+        body = client.post("/api/login", json={"username": "student1", "password": "student123"}).json()
+        student = {"Authorization": f"Bearer {body['token']}"}
+        assert client.get("/static/apcs.html").status_code == 200
+        assert client.get("/api/official").json() == {"pages": 0, "total": 28, "ready": False, "admin": False}
+        assert client.put("/api/admin/official/c/1", content=png, headers=student).status_code == 403
+        new_user = {"username": "New.Student", "display_name": "新同學", "password": "long-enough"}
+        assert client.post("/api/admin/users", json=new_user, headers=student).status_code == 403
+        client.cookies.clear()
+        assert client.get("/static/apcs.html").status_code == 303
+        assert client.get("/api/me", headers=student).status_code == 200  # old sessions regain the cookie
+        assert client.get("/static/apcs.html").status_code == 200
+        client.post("/api/logout", headers=student)
+        assert client.get("/static/apcs.html").status_code == 303
+
+        body = client.post("/api/login", json={"username": "admin", "password": "admin123"}).json()
+        admin = {"Authorization": f"Bearer {body['token']}"}
+        # The cookie alone must not authorise writes.
+        assert client.put("/api/admin/official/c/1", content=png).status_code == 401
+        assert client.put("/api/admin/official/c/23", content=png, headers=admin).status_code == 404
+        assert client.put("/api/admin/official/c/1", content=b"<svg>", headers=admin).status_code == 400
+        assert client.put("/api/admin/official/c/1", content=png + b"0" * 1_000_000, headers=admin).status_code == 413
+        for _ in range(2):
+            assert client.put("/api/admin/official/c/1", content=png, headers=admin).status_code == 200
+        assert client.get("/api/official").json()["pages"] == 1
+        assert client.get("/api/official/c/1").content == png
+        assert client.get("/api/official/c/2").status_code == 404
+        assert client.post("/api/admin/users", json=new_user, headers=admin).status_code == 200
+        assert client.post("/api/admin/users", json=new_user, headers=admin).status_code == 409
+        assert client.post("/api/admin/users", json={**new_user, "password": "short"}, headers=admin).status_code == 422
+        created = client.post("/api/login", json={"username": "new.student", "password": "long-enough"})
+        assert created.status_code == 200 and created.json()["user"]["role"] in {"student", "learner"}, created.text
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         os.environ.pop("DATABASE_URL", None)
@@ -107,6 +152,7 @@ def main() -> None:
             questions.extend(json.loads(path.read_text(encoding="utf-8")))
         answers = {question["id"]: question["answer"] for question in questions}
 
+        check_private_apcs(app, TestClient)
         with TestClient(app) as client:
             for _ in range(8):
                 failed_login = client.post(
