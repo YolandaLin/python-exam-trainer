@@ -34,3 +34,9 @@ test('runner load timeout and cancellation always settle pending promises',async
  const runner=new Runner(SilentWorker,10,10);assert.match((await runner.run('','')).error,/載入逾時/);
  const pending=runner.run('','');runner.cancel();assert.match((await pending).error,/取消/);assert.equal(runner.pending.size,0);
 });
+test('runner flags only its own timer, not Python errors mentioning TLE',async()=>{
+ class FakeWorker{constructor(){setTimeout(()=>this.onmessage({data:{type:'ready'}}),0);}postMessage(m){if(m.code!=='hang')setTimeout(()=>this.onmessage({data:{type:'result',output:'',error:"NameError: name 'TITLE' is not defined"}}),0);}terminate(){}}
+ const runner=new Runner(FakeWorker,100,10);
+ const timeout=await runner.run('hang','');assert.equal(timeout.timedOut,true);
+ const error=await runner.run('bad','');assert.equal(error.timedOut,undefined);assert.match(error.error,/NameError/);
+});

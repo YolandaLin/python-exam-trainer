@@ -1,7 +1,7 @@
 (function(root) {
   const Core = {
     create(mode, now = Date.now()) {
-      return {version:1, mode, startedAt:now, deadline:now + (mode === 'coding' ? 120 : 90)*60000, current:0, answers:{}, flags:{}, submissions:{}, submittedAt:null};
+      return {version:1, mode, startedAt:now, deadline:now + (mode.startsWith('coding') ? 120 : 90)*60000, current:0, answers:{}, flags:{}, submissions:{}, submittedAt:null};
     },
     remaining(s, now = Date.now()) { return Math.max(0, Math.ceil((s.deadline-now)/1000)); },
     locked(s, now = Date.now()) { return s.submittedAt !== null || now >= s.deadline; },

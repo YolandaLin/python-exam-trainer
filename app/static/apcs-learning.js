@@ -7,10 +7,10 @@
  function read(p){let data;try{data=JSON.parse(localStorage.getItem(key(p)));}catch{}data=memory.get(p)||data||{};return {...data,units:data.units||{},mixed:data.mixed||0,history:data.history||[],questions:data.questions||{},drafts:data.drafts||{},coding:data.coding||{},practice:data.practice||{index:0,answers:{}}};}
  function save(){memory.set(profile,progress);try{localStorage.setItem(key(profile),JSON.stringify(progress));$('learning-save').textContent='學習紀錄已儲存在這個瀏覽器';}catch{$('learning-save').textContent='無法儲存到瀏覽器；本頁可繼續，關閉或重新整理會失去本次變更。';}}
  // Access is independent of assessment. Existing v1 achievements remain intact.
- window.ApcsLearning={ready:()=>!!B};
+ window.ApcsLearning={ready:()=>!!B, refresh, remember:route=>{try{const latest=JSON.parse(localStorage.getItem(key(profile)));if(latest&&typeof latest==='object'&&!Array.isArray(latest))progress={...progress,...latest};}catch{}progress.resume=route;save();refresh();}};
  function unitStatus(u){const v=progress.units[u.id];if(v?.latest!==undefined&&v.latest<4)return '待複習';if(v?.best>=4)return '曾通過基礎檢查';return '尚未驗證';}
  function refresh(){
-  const wrong=Object.values(progress.questions).filter(q=>!q.correct).length;
+  const wrong=Object.values(progress.questions).filter(q=>!q.correct).length+(window.ApcsClassroom?.pending().length||0);
   $('today-summary').textContent=progress.resume?'接續上次的學習，或回補需要訂正的題目。':'從輸入與輸出開始，一次學一個觀念、寫一小段程式。';
   $('continue-learning').textContent=progress.resume?'繼續上次學習':'開始第一課';
   $('review-mistakes').textContent=`待訂正（${wrong}）`;
@@ -18,7 +18,7 @@
   $('unit-list').replaceChildren(...B.units.map(u=>{const c=el('article','','unit-card'),v=progress.units[u.id],ind=progress.coding[APCS_CODING_LEARNING[u.id].independent.id],last=ind?.attempts?.at(-1);c.append(el('h3',u.title),el('p',u.summary),el('p',unitStatus(u),'unit-status'),el('p',`最近檢查：${v?.latest===undefined?'尚未作答':v.latest+' / 5'} · 歷史最佳：${v?.best===undefined?'無':v.best+' / 5'}`),el('p',last?(last.passed===last.total?(last.hinted?'實作：提示後完成':'實作：本題獨立完成；延後複測尚未驗證'):'實作：需要訂正'):'實作：尚未驗證'));c.append(button('學習／單元檢查',()=>lesson(u)),button('小型實作',()=>coding(u,'guided')));return c;}));
   $('mixed-check').disabled=false;$('practice-bank').disabled=false;document.querySelectorAll('[data-start],[data-resume]').forEach(b=>{b.disabled=false;b.title='可自由練習；模考分數不代表正式成績';});
  }
- function panel(resume){generation++;runner.cancel();if(resume){progress.resume=resume;save();}const box=$('learning-workspace');box.hidden=false;box.replaceChildren(button('收起學習區',()=>{generation++;runner.cancel();box.hidden=true;}));return box;}
+ function panel(resume){generation++;runner.cancel();window.dispatchEvent(new CustomEvent('apcs-workspace-open',{detail:'learning'}));if(resume){progress.resume=resume;save();}const box=$('learning-workspace');box.hidden=false;box.replaceChildren(button('收起學習區',()=>{generation++;runner.cancel();box.hidden=true;}));return box;}
  function focusBox(box){box.scrollIntoView({block:'start'});}
  function lesson(u){const box=panel({type:'lesson',unit:u.id});box.append(el('h2',u.title));u.lesson.forEach(p=>box.append(el('p',p)));box.append(el('pre',u.example),el('p',u.explanation));const row=el('div','','actions');row.append(button('開始單元檢查（5 題）',()=>quiz('unit',u)),button('動手寫：引導實作',()=>coding(u,'guided')));box.append(row);focusBox(box);}
  function recordQuestion(id,q,answer,correct,route){const old=progress.questions[id];const entry={id,title:q.title,answer,correct,at:Date.now(),first:!old,route};progress.history.push(entry);progress.questions[id]=entry;}
@@ -38,13 +38,14 @@
    questions.forEach((q,i)=>recordQuestion(q.id,q,draft.answers[i]??null,draft.answers[i]===q.answer,route));save();refresh();quiz(mode,u);$('learning-result').scrollIntoView({block:'center'});
   },'');submit.id='learning-submit';box.append(submit);}focusBox(box);
  }
- function practice(index=progress.practice.index||0){
-  index=Math.max(0,Math.min(APCS_BANK.reading.length-1,index));progress.practice.index=index;progress.practice.answers ||= {};
-  const q=APCS_BANK.reading[index],box=panel({type:'practice',index}),a=progress.practice.answers[index];
-  box.append(el('h2',`綜合題庫 ${index+1} / ${APCS_BANK.reading.length}｜${q.title}`),el('p','不限時，作答與位置自動保存。本區仍與識讀模考共用題目；重做分數不代表新題能力。'),el('pre',q.code));
-  const options=el('div','','options');q.options.forEach((option,j)=>{const b=button(`${String.fromCharCode(65+j)}．${option}`,()=>{progress.practice.answers[index]=j;recordQuestion('reading-'+index,q,j,j===q.answer,{type:'practice',index});save();refresh();practice(index);});b.disabled=a!==undefined;options.append(b);});box.append(options);
-  if(a!==undefined)box.append(el('p',`你的答案 ${String.fromCharCode(65+a)} · ${a===q.answer?'答對了':'需要訂正'}。正確答案 ${String.fromCharCode(65+q.answer)}。${q.explanation}`,'explanation'),button('重做本題',()=>{delete progress.practice.answers[index];practice(index);}));
-  const row=el('div','','actions'),prev=button('上一題',()=>practice(index-1)),next=button('下一題',()=>practice(index+1));prev.disabled=index===0;next.disabled=index===APCS_BANK.reading.length-1;row.append(prev,next);box.append(row);focusBox(box);
+ function practice(index,lang){
+  const c=lang==='c',list=c?APCS_C_BANK.practice:APCS_BANK.reading,store=c?(progress.practiceC ||= {}):progress.practice;
+  index=Math.max(0,Math.min(list.length-1,index??store.index??0));store.index=index;store.answers ||= {};
+  const q=list[index],route={type:'practice',index,...(c&&{lang})},box=panel(route),a=store.answers[index];
+  box.append(el('h2',`${c?`C 識讀練習・${q.topic}`:'綜合題庫'} ${index+1} / ${list.length}｜${q.title}`),el('p',c?'不限時，作答與位置自動保存。這 20 題不會出現在 C 識讀模考。':'不限時，作答與位置自動保存。本區仍與識讀模考共用題目；重做分數不代表新題能力。'),el('p',q.prompt||(c?'這段 C 程式的輸出為何？':''),'prompt'),el('pre',q.code));
+  const options=el('div','','options');q.options.forEach((option,j)=>{const b=button(`${String.fromCharCode(65+j)}．${option}`,()=>{store.answers[index]=j;recordQuestion((c?'c-practice-':'reading-')+index,q,j,j===q.answer,route);save();refresh();practice(index,lang);});b.disabled=a!==undefined;options.append(b);});box.append(options);
+  if(a!==undefined)box.append(el('p',`你的答案 ${String.fromCharCode(65+a)} · ${a===q.answer?'答對了':'需要訂正'}。正確答案 ${String.fromCharCode(65+q.answer)}。${q.explanation}`,'explanation'),button('重做本題',()=>{delete store.answers[index];practice(index,lang);}));
+  const row=el('div','','actions'),prev=button('上一題',()=>practice(index-1,lang)),next=button('下一題',()=>practice(index+1,lang));prev.disabled=index===0;next.disabled=index===list.length-1;row.append(prev,next);box.append(row);focusBox(box);
  }
  function coding(u,stage){
   const q=APCS_CODING_LEARNING[u.id][stage],d=progress.coding[q.id] ||= {code:q.starter||'',hinted:stage==='guided',attempts:[]};const route={type:'coding',unit:u.id,stage},box=panel(route),token=generation;
@@ -70,12 +71,13 @@
   if(stage==='guided')box.append(button('挑戰獨立驗收',()=>coding(u,'independent')));else box.append(button('返回引導實作',()=>coding(u,'guided')));
   if(d.attempts.length){box.append(el('h3','本題作答紀錄'));d.attempts.slice().reverse().forEach(a=>box.append(el('p',`${new Date(a.at).toLocaleString()} · ${a.passed}/${a.total} 組 · ${a.hinted?'有提示':'無提示'} · ${a.first?'首次':'重做'}`)));}focusBox(box);
  }
- function open(route){const u=B.units.find(x=>x.id===route?.unit)||B.units[0];if(route?.type==='practice')practice(route.index);else if(route?.type==='quiz')quiz(route.mode,u);else if(route?.type==='coding')coding(u,route.stage);else lesson(u);}
- function mistakes(){const items=Object.values(progress.questions).filter(q=>!q.correct);const box=panel();box.append(el('h2','待訂正題目'),el('p','這裡保留最近一次未答對的題目。訂正答對後會移出清單，歷次作答仍保留。'));if(!items.length)box.append(el('p','目前沒有待訂正紀錄；尚未作答不代表已熟練。'));items.forEach(q=>box.append(button(q.title,()=>open(q.route))));focusBox(box);}
+ function open(route){if(route?.type==='classroom')return window.ApcsClassroom.open(route.route);const u=B.units.find(x=>x.id===route?.unit)||B.units[0];if(route?.type==='practice')practice(route.index,route.lang);else if(route?.type==='quiz')quiz(route.mode,u);else if(route?.type==='coding')coding(u,route.stage);else lesson(u);}
+ function mistakes(){const items=Object.values(progress.questions).filter(q=>!q.correct);const classroom=window.ApcsClassroom?.pending()||[];const box=panel();box.append(el('h2','待訂正題目'),el('p','這裡保留最近一次未答對的題目。訂正答對後會移出清單，歷次作答仍保留。'));if(!items.length&&!classroom.length)box.append(el('p','目前沒有待訂正紀錄；尚未作答不代表已熟練。'));items.forEach(q=>box.append(button(q.title,()=>open(q.route))));classroom.forEach(q=>box.append(button('解題教室｜'+q.title,()=>window.ApcsClassroom.open(q.route))));focusBox(box);}
  $('continue-learning').onclick=()=>open(progress.resume);$('review-mistakes').onclick=mistakes;
- $('diagnostic').onclick=()=>quiz('diagnostic');$('mixed-check').onclick=()=>quiz('mixed');$('practice-bank').onclick=()=>practice();
+ $('diagnostic').onclick=()=>quiz('diagnostic');$('mixed-check').onclick=()=>quiz('mixed');$('practice-bank').onclick=()=>practice();$('practice-c').onclick=()=>practice(undefined,'c');
  function load(p){generation++;runner.cancel();profile=p;progress=read(p);$('learning-workspace').hidden=true;refresh();}
  window.addEventListener('apcs-profile-changed',e=>load(e.detail));
+ window.addEventListener('apcs-workspace-open',e=>{if(e.detail==='classroom'){generation++;runner.cancel();$('learning-workspace').hidden=true;}});
  document.querySelectorAll('[data-start],[data-resume]').forEach(b=>b.addEventListener('click',()=>{generation++;runner.cancel();$('learning-workspace').hidden=true;}));
  try{profile=localStorage.getItem('apcs-profile')||profile;}catch{}load(profile);
 })();

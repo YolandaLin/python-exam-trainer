@@ -1,5 +1,7 @@
 # Python 複習題網站計畫書
 
+> APCS 解題教室擴充請見 [APCS_EXPANSION_PLAN.md](APCS_EXPANSION_PLAN.md)（2026-10-14，第 1 階段已實作，2026-12-22 推送部署）。本文件保留原 Python 課程建置計畫；現有功能與進度以 README、PROGRESS 與程式碼為準。
+
 最後更新：2026-07-10
 
 ## 1. 專案定位

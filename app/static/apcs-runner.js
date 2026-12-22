@@ -10,7 +10,7 @@
         this.pending.add(cancel);
         timer=setTimeout(()=>finish({output:'',error:'Python 載入逾時，請檢查網路後重試。', infrastructure:true}),this.loadMs);
         worker.onmessage=({data})=>{
-          if(data.type==='ready') {clearTimeout(timer);timer=setTimeout(()=>finish({output:'',error:'TLE：超過本站每組測資 5 秒限制。'}),this.runMs);worker.postMessage({type:'run',code,input});}
+          if(data.type==='ready') {clearTimeout(timer);timer=setTimeout(()=>finish({output:'',error:'TLE：超過本站每組測資 5 秒限制。',timedOut:true}),this.runMs);worker.postMessage({type:'run',code,input});}
           else if(data.type==='result') finish(data);
           else if(data.type==='load-error') finish({output:'',error:'Python 載入失敗：'+data.error, infrastructure:true});
         };

@@ -1,0 +1,26 @@
+#classroom-hub{border-top:4px solid #1754a2}
+.classroom-source-label,#classroom-save{color:#52647a;font-size:14px}
+.classroom-prerequisites{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:24px}
+.classroom-prerequisite{background:#f3f6fa;border:1px solid var(--line);padding:18px;border-radius:8px;min-width:0}
+.classroom-prerequisite h3{margin-top:0}
+#classroom-workspace{margin-top:24px;padding-top:24px;border-top:2px solid #bfd1e5;scroll-margin-top:16px;min-width:0}
+#classroom-workspace h2{line-height:1.5}
+#classroom-workspace button{margin:4px 4px 4px 0;white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.classroom-step-nav{display:flex;flex-wrap:wrap;gap:6px;margin:20px 0}
+.classroom-step-nav [aria-current=step]{background:#1754a2;color:white}
+.classroom-relations{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}
+.classroom-relation{background:#e7f1ff;border:1px solid #bfd1e5;border-radius:24px;padding:8px 20px;font-family:Consolas,monospace}
+.classroom-hand-field{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:16px;align-items:center;margin:18px 0}
+.classroom-hand-field input{width:100%}
+.classroom-trace-layout{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,1.3fr);gap:24px}
+.classroom-diagram{border:1px solid var(--line);border-radius:10px;background:#f9fbfd;align-self:start}
+.classroom-diagram svg{display:block;width:100%;max-height:360px}
+.classroom-flow{padding-left:28px}.classroom-flow li{padding:8px;margin:0}.classroom-flow .active{background:#e7f1ff;border-left:4px solid #1754a2;font-weight:bold}
+.classroom-trace-table{border-collapse:collapse;width:100%;font-size:14px}.classroom-trace-table caption{text-align:left;font-weight:bold;padding:8px 0}.classroom-trace-table th,.classroom-trace-table td{border:1px solid var(--line);padding:8px;text-align:left;overflow-wrap:anywhere}
+#classroom-trace-status{white-space:pre-line}
+.classroom-hints{display:flex;flex-wrap:wrap;margin:20px 0;gap:6px}
+#classroom-workspace label[for=classroom-code],#classroom-workspace label[for=classroom-stdin]{display:block;margin:18px 0 8px}
+#classroom-code-result{max-height:450px;overflow:auto}
+#classroom-workspace .option input{flex-shrink:0}#classroom-workspace .option span{min-width:0;overflow-wrap:anywhere}
+.classroom-sources a{display:inline-block;overflow-wrap:anywhere}.classroom-bottom-nav{border-top:1px solid var(--line);padding-top:20px}
+@media(max-width:760px){#classroom-hub{padding:18px}.classroom-prerequisites,.classroom-trace-layout{grid-template-columns:1fr}.classroom-hand-field{grid-template-columns:1fr;gap:8px}.classroom-hand-field input{max-width:120px}.classroom-step-nav button{flex:1 1 130px}.classroom-trace-table td,.classroom-trace-table th{padding:6px}.classroom-hints button{width:100%}}
